@@ -1,0 +1,4 @@
+config.json
+alerts.log
+state/
+*.log
