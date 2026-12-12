@@ -177,7 +177,8 @@ switch ($Category) {
         $Time = $Ev.TimeCreated.ToString("dd.MM.yyyy HH:mm:ss")
 
         if ($Ev.Id -eq 4625) {
-            if ($Ip -in @("-", "", "127.0.0.1", "::1") -and $Type -eq "3") { exit }
+            # Nur socketlose System-Events filtern; Loopback-Sockets (127.0.0.1 / ::1) alarmieren
+            if ($Ip -in @("-", "") -and $Type -eq "3") { exit }
 
             Send-Alert -Title "FEHLGESCHLAGENER LOGIN ($Computer)" `
                        -Body "Zeit: $Time`nBenutzer: $User`nLogon-Typ: $Type`nQuell-IP: $Ip`nFehlercode: $($D['SubStatus'])" `
@@ -219,12 +220,20 @@ switch ($Category) {
     "Service" {
         $Ev = Get-ExactEvent -LogName "System" -Ids @(7045) -RecId $RecordId
         if (-not $Ev) { exit }
-        $D       = Get-EventDataMap $Ev
-        $SvcName = $D["ServiceName"]
-        $ImgPath = $D["ImagePath"]
-        $Time    = $Ev.TimeCreated.ToString("dd.MM.yyyy HH:mm:ss")
+        $D         = Get-EventDataMap $Ev
+        $SvcName   = $D["ServiceName"]
+        $ImgPath   = $D["ImagePath"]
+        $Time      = $Ev.TimeCreated.ToString("dd.MM.yyyy HH:mm:ss")
+        $CleanPath = [Environment]::ExpandEnvironmentVariables($ImgPath.Trim('"'))
 
-        if ($ImgPath -match "MpSigStub|Sense|WaaSMedic|edgeupdate|GoogleUpdater|MicrosoftEdgeUpdate") { exit }
+        # Pfad-verankerte Whitelist verhindert Bypass über z. B. C:\Temp\GoogleUpdater\evil.exe
+        $TrustedSvcPattern = '^(?i)(' +
+            'C:\\Windows\\(System32\\(WaaSMedic|Sense|MpSigStub)|SoftwareDistribution\\Download\\.*\\MpSigStub)|' +
+            'C:\\ProgramData\\Microsoft\\Windows Defender\\Platform\\[^\\]+\\MpSigStub|' +
+            'C:\\Program Files( \(x86\))?\\(Microsoft\\EdgeUpdate\\MicrosoftEdgeUpdate|Google\\Update\\GoogleUpdate|Google\\GoogleUpdater\\[^\\]+\\updater)' +
+        ')\.exe(\s|$)'
+
+        if ($CleanPath -match $TrustedSvcPattern) { exit }
 
         Send-Alert -Title "NEUER DIENST INSTALLIERT ($Computer)" `
                    -Body "Zeit: $Time`nDienst: $SvcName`nPfad: $ImgPath`nStarttyp: $($D['StartType'])" `
